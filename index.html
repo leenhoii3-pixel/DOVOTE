@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>🔥 투표 앱 🔥</title>
+</head>
+<body>
+
+<h1>🔥 투표 앱 🔥</h1>
+
+<!-- 👑 관리자 -->
+<h3>👑 관리자 코드</h3>
+<input id="adminCode" placeholder="코드 입력">
+<button onclick="loginAdmin()">확인</button>
+
+<hr>
+
+<!-- 투표 생성 -->
+<h3>투표 만들기</h3>
+<input id="title" placeholder="투표 제목">
+<input id="option" placeholder="선택지 (콤마로 구분)">
+<button onclick="createPoll()">생성</button>
+
+<hr>
+
+<!-- 리스트 -->
+<div id="polls"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import { getFirestore, collection, addDoc, getDocs, doc, updateDoc, arrayUnion, getDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+// 🔥 Firebase 설정
+const firebaseConfig = {
+  apiKey: "AIzaSyDMaTGCLIlnmnXLaMuMxjTpWuM25H6Yrkc",
+  authDomain: "happy-f015b.firebaseapp.com",
+  projectId: "happy-f015b",
+  storageBucket: "happy-f015b.firebasestorage.app",
+  messagingSenderId: "944621780782",
+  appId: "1:944621780782:web:9675dc3e6aedac9677c4bf"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+let user = null;
+let isAdmin = false;
+
+// 로그인
+onAuthStateChanged(auth, async (u) => {
+  if (u) {
+    user = u;
+    loadPolls();
+  } else {
+    await signInAnonymously(auth);
+  }
+});
+
+// 👑 관리자 로그인
+window.loginAdmin = () => {
+  const code = document.getElementById("adminCode").value;
+
+  if (code === "201341") {
+    isAdmin = true;
+    alert("👑 관리자 ON");
+    loadPolls();
+  } else {
+    alert("코드 틀림 😆");
+  }
+};
+
+// 투표 생성
+window.createPoll = async () => {
+  if (!user) return alert("로그인 중...");
+
+  const title = document.getElementById("title").value;
+  const options = document.getElementById("option").value.split(",");
+
+  if (!title || options.length === 0) return alert("입력해라 😆");
+
+  await addDoc(collection(db, "polls"), {
+    title,
+    options: options.map(o => ({ text: o.trim(), votes: 0 })),
+    voters: [],
+    comments: [],
+    creator: user.uid
+  });
+
+  loadPolls();
+};
+
+// 목록
+async function loadPolls() {
+  const snap = await getDocs(collection(db, "polls"));
+  const container = document.getElementById("polls");
+  container.innerHTML = "";
+
+  snap.forEach(docSnap => {
+    const data = docSnap.data();
+    const id = docSnap.id;
+
+    let html = `<div style="border:1px solid black; padding:10px; margin:10px;">
+      <h3>${data.title}</h3>`;
+
+    data.options.forEach((opt, i) => {
+      html += `
+        <button onclick="vote('${id}', ${i})">
+          ${opt.text} (${opt.votes})
+        </button><br>`;
+    });
+
+    // 선택지 추가 (작성자 or 관리자)
+    if (data.creator === user.uid || isAdmin) {
+      html += `
+        <br>
+        <input id="opt-${id}" placeholder="선택지 추가">
+        <button onclick="addOption('${id}')">추가</button>
+      `;
+    }
+
+    // 관리자 삭제 버튼
+    if (isAdmin) {
+      html += `<br><button onclick="deletePoll('${id}')">🗑 삭제</button>`;
+    }
+
+    // 댓글
+    html += `<br><br><h4>댓글</h4>`;
+    data.comments.forEach(c => {
+      html += `<p>💬 ${c}</p>`;
+    });
+
+    html += `
+      <input id="cmt-${id}" placeholder="댓글">
+      <button onclick="addComment('${id}')">작성</button>
+    `;
+
+    html += `</div>`;
+    container.innerHTML += html;
+  });
+}
+
+// 투표
+window.vote = async (id, index) => {
+  const ref = doc(db, "polls", id);
+  const snap = await getDoc(ref);
+  const poll = snap.data();
+
+  if (poll.voters.includes(user.uid)) {
+    alert("이미 투표함 😆");
+    return;
+  }
+
+  poll.options[index].votes++;
+
+  await updateDoc(ref, {
+    options: poll.options,
+    voters: arrayUnion(user.uid)
+  });
+
+  loadPolls();
+};
+
+// 댓글
+window.addComment = async (id) => {
+  const text = document.getElementById(`cmt-${id}`).value;
+  if (!text) return;
+
+  const ref = doc(db, "polls", id);
+
+  await updateDoc(ref, {
+    comments: arrayUnion(text)
+  });
+
+  loadPolls();
+};
+
+// 선택지 추가
+window.addOption = async (id) => {
+  const text = document.getElementById(`opt-${id}`).value;
+  if (!text) return;
+
+  const ref = doc(db, "polls", id);
+  const snap = await getDoc(ref);
+  const poll = snap.data();
+
+  if (poll.creator !== user.uid && !isAdmin) {
+    alert("권한 없음 😆");
+    return;
+  }
+
+  await updateDoc(ref, {
+    options: arrayUnion({ text, votes: 0 })
+  });
+
+  loadPolls();
+};
+
+// 삭제
+window.deletePoll = async (id) => {
+  if (!isAdmin) return alert("관리자만 😆");
+
+  await deleteDoc(doc(db, "polls", id));
+  loadPolls();
+};
+
+</script>
+
+</body>
+</html>
